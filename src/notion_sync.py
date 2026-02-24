@@ -56,6 +56,7 @@ class NotionClient:
                         "authors": [x.strip() for x in _get_rich_text(props.get("Authors", {})).split(",") if x.strip()],
                         "affiliations": [x.strip() for x in _get_rich_text(props.get("Affiliations", {})).split(",") if x.strip()],
                         "relevance": _get_select(props.get("Relevance", {})),
+                        "open_now": _get_select(props.get("OpenNow", {})),
                         "quality": _get_select(props.get("Quality", {})),
                         "follow_action": _get_select(props.get("FollowAction", {})),
                     }
@@ -65,6 +66,50 @@ class NotionClient:
                 break
             cursor = data.get("next_cursor")
         return rows
+
+    def fetch_scoring_rows(self) -> list[dict[str, Any]]:
+        url = f"{self.base}/databases/{self.database_id}/query"
+        cursor = None
+        rows: list[dict[str, Any]] = []
+        while True:
+            payload: Dict[str, Any] = {"page_size": 100}
+            if cursor:
+                payload["start_cursor"] = cursor
+            resp = requests.post(url, headers=self._headers(), json=payload, timeout=20)
+            _raise_for_status_with_body(resp, "query scoring rows")
+            data = resp.json()
+            for page in data.get("results", []):
+                props = page.get("properties", {})
+                rows.append(
+                    {
+                        "page_id": page.get("id", ""),
+                        "arxiv_id": _get_rich_text(props.get("ArxivID", {})),
+                        "title": _get_title(props.get("Name", {})),
+                        "abstract_en": _get_rich_text(props.get("AbstractEN", {})),
+                        "authors": [x.strip() for x in _get_rich_text(props.get("Authors", {})).split(",") if x.strip()],
+                        "affiliations": [x.strip() for x in _get_rich_text(props.get("Affiliations", {})).split(",") if x.strip()],
+                        "primary_category": _get_select(props.get("PrimaryCategory", {})),
+                        "relevance": _get_select(props.get("Relevance", {})),
+                        "open_now": _get_select(props.get("OpenNow", {})),
+                        "quality": _get_select(props.get("Quality", {})),
+                        "follow_action": _get_select(props.get("FollowAction", {})),
+                    }
+                )
+            if not data.get("has_more"):
+                break
+            cursor = data.get("next_cursor")
+        return rows
+
+    def update_score_fields(self, page_id: str, interest_score: float, reason_1line: str) -> None:
+        url = f"{self.base}/pages/{page_id}"
+        payload = {
+            "properties": {
+                "InterestScore": {"number": float(interest_score)},
+                "Reason1Line": _rich_text(reason_1line),
+            }
+        }
+        resp = requests.patch(url, headers=self._headers(), json=payload, timeout=20)
+        _raise_for_status_with_body(resp, "update score fields")
 
     def _headers(self) -> Dict[str, str]:
         return {
@@ -118,12 +163,12 @@ def _title(text: str) -> Dict[str, Any]:
 def _build_properties(sp: ScoredPaper) -> Dict[str, Any]:
     p = sp.paper
     authors = ", ".join(p.authors)
-    today = p.published.date().isoformat()
+    date_added = sp.list_date or p.updated.date().isoformat()
     is_cross = p.primary_category != "astro-ph.SR" and "astro-ph.SR" in p.categories
     return {
         "Name": _title(p.title),
         "ArxivID": _rich_text(p.arxiv_id),
-        "DateAdded": {"date": {"start": today}},
+        "DateAdded": {"date": {"start": date_added}},
         "Authors": _rich_text(authors),
         "Affiliations": _rich_text(", ".join(p.affiliations)),
         "PrimaryCategory": {"select": {"name": p.primary_category or "unknown"}},

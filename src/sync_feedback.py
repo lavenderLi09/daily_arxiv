@@ -18,7 +18,7 @@ def run_sync_feedback(project_root: Path) -> None:
     valid = [
         r
         for r in rows
-        if r.get("relevance") and r.get("quality") and r.get("follow_action")
+        if r.get("relevance") or r.get("open_now") or r.get("quality") or r.get("follow_action")
     ]
 
     out = project_root / "data/processed/feedback.jsonl"

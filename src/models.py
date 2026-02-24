@@ -29,3 +29,4 @@ class ScoredPaper:
     method_score: float
     history_score: float
     feedback_score: float
+    list_date: str | None = None

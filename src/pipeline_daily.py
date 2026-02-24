@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
 
-from .arxiv_client import fetch_new_list_ids, fetch_papers_by_ids, fetch_recent_sr
+from .arxiv_client import fetch_new_list_ids_with_date, fetch_papers_by_ids, fetch_recent_sr
 from .config import load_env_file, load_profile
 from .models import ScoredPaper
 from .notion_sync import NotionClient
@@ -36,30 +36,38 @@ def run_daily(project_root: Path) -> None:
 
     max_results = int(profile.get("arxiv", {}).get("max_results", 200))
     today_only = bool(profile.get("arxiv", {}).get("today_only", True))
-    try:
-        papers = fetch_recent_sr(max_results=max_results)
-    except requests.RequestException as exc:
-        raise RuntimeError(f"Failed to fetch arXiv feed: {exc}") from exc
-
+    papers = []
     state = load_last_state(state_file)
-    # Prefer updated-based cursor to capture cross-list/replacement activities.
-    last_seen = state.get("last_seen_updated") or state.get("last_seen_published")
-    if last_seen:
-        last_dt = datetime.fromisoformat(last_seen)
-        new_papers = [p for p in papers if p.updated > last_dt]
-    else:
-        new_papers = papers
+    new_papers = []
+    list_date_iso: str | None = None
 
     if today_only:
         try:
-            today_ids = fetch_new_list_ids(category=profile.get("arxiv", {}).get("category", "astro-ph.SR"))
+            today_ids, list_date_iso = fetch_new_list_ids_with_date(
+                category=profile.get("arxiv", {}).get("category", "astro-ph.SR")
+            )
             papers = fetch_papers_by_ids(sorted(today_ids))
         except requests.RequestException as exc:
             raise RuntimeError(f"Failed to fetch arXiv /new list: {exc}") from exc
+        if not list_date_iso:
+            list_date_iso = now_local.date().isoformat()
         # For today_only mode, trust arXiv list/new page as source of truth.
         # Ignore cursor to always include the full current new list.
         new_papers = papers
-        print(f"Today list IDs: {len(today_ids)}")
+        print(f"Today list IDs: {len(today_ids)}; list date: {list_date_iso or 'unknown'}")
+    else:
+        try:
+            papers = fetch_recent_sr(max_results=max_results)
+        except requests.RequestException as exc:
+            raise RuntimeError(f"Failed to fetch arXiv feed: {exc}") from exc
+
+        # Prefer updated-based cursor to capture cross-list/replacement activities.
+        last_seen = state.get("last_seen_updated") or state.get("last_seen_published")
+        if last_seen:
+            last_dt = datetime.fromisoformat(last_seen)
+            new_papers = [p for p in papers if p.updated > last_dt]
+        else:
+            new_papers = papers
 
     # 按发布时间升序，便于状态更新。
     new_papers.sort(key=lambda x: x.published)
@@ -81,6 +89,7 @@ def run_daily(project_root: Path) -> None:
                 method_score=components["method"],
                 history_score=components["history"],
                 feedback_score=components["feedback"],
+                list_date=list_date_iso,
             )
         )
 

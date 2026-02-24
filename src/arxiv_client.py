@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import re
-from typing import List, Sequence, Set
+from typing import List, Sequence, Set, Tuple
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
@@ -45,7 +45,11 @@ def fetch_papers_by_ids(arxiv_ids: Sequence[str], batch_size: int = 100) -> List
     seen = set()
     for i in range(0, len(clean_ids), batch_size):
         chunk = clean_ids[i : i + batch_size]
-        params = {"id_list": ",".join(chunk)}
+        params = {
+            "id_list": ",".join(chunk),
+            "start": 0,
+            "max_results": len(chunk),
+        }
         url = f"{ARXIV_API}?{urlencode(params)}"
         resp = requests.get(url, timeout=30)
         resp.raise_for_status()
@@ -64,17 +68,48 @@ def fetch_new_list_ids(category: str = "astro-ph.SR", show: int = 2000) -> Set[s
     Fetch arXiv category /new page and return the current new-list IDs (versionless),
     e.g., {"2602.20101", ...}. This aligns with what users see on arxiv.org/list/<cat>/new.
     """
+    ids, _ = fetch_new_list_ids_with_date(category=category, show=show)
+    return ids
+
+
+def fetch_new_list_ids_with_date(category: str = "astro-ph.SR", show: int = 2000) -> Tuple[Set[str], str | None]:
+    """
+    Return (ids, list_date_iso) parsed from arXiv /new page.
+    list_date_iso is YYYY-MM-DD when a heading date like "Tue, 24 Feb 2026" is found.
+    """
     url = f"{ARXIV_LIST_BASE}/{category}/new?show={show}"
     resp = requests.get(url, timeout=30)
     resp.raise_for_status()
-    # Match /abs/<id> where id may be old/new style and may include version suffix.
+    html = resp.text
+
+    list_date = _extract_list_date_iso(html)
+
+    # Extract IDs by section chunks: include New + Cross submissions, exclude Replacements.
     ids = set()
-    for m in re.finditer(r'href="/abs/([^"#?]+)"', resp.text):
-        raw = m.group(1).strip()
-        if not raw:
+    headings = list(re.finditer(r"<h3>(.*?)</h3>", html, flags=re.DOTALL | re.IGNORECASE))
+    used_section_parser = False
+    for idx, hm in enumerate(headings):
+        heading = " ".join(hm.group(1).split()).lower()
+        if "new submissions" not in heading and "cross submissions" not in heading:
             continue
-        ids.add(strip_version(raw))
-    return ids
+        used_section_parser = True
+        start = hm.end()
+        end = headings[idx + 1].start() if idx + 1 < len(headings) else len(html)
+        chunk = html[start:end]
+        for m in re.finditer(r'href\s*=\s*"/abs/([^"#?]+)"', chunk):
+            raw = m.group(1).strip()
+            if raw:
+                ids.add(strip_version(raw))
+
+    if not used_section_parser:
+        # Fallback for older templates.
+        block_match = re.search(r"<dl id='articles'>(.*?)</dl>", html, flags=re.DOTALL)
+        source = block_match.group(1) if block_match else html
+        for m in re.finditer(r'href\s*=\s*"/abs/([^"#?]+)"', source):
+            raw = m.group(1).strip()
+            if raw:
+                ids.add(strip_version(raw))
+    return ids, list_date
 
 
 def _parse_feed(xml_text: str) -> List[Paper]:
@@ -132,3 +167,31 @@ def _text(node: ElementTree.Element, path: str) -> str | None:
 def strip_version(arxiv_id: str) -> str:
     # 2602.20101v1 -> 2602.20101
     return re.sub(r"v\d+$", "", arxiv_id)
+
+
+def _extract_list_date_iso(html: str) -> str | None:
+    # Primary format on list/new page:
+    # "Showing new listings for Tuesday, 24 February 2026"
+    m = re.search(
+        r"Showing\s+new\s+listings\s+for\s+([A-Za-z]+,\s+\d{1,2}\s+[A-Za-z]+\s+\d{4})",
+        html,
+        flags=re.IGNORECASE,
+    )
+    if not m:
+        # Fallback format: "Tue, 24 Feb 2026"
+        m = re.search(r"([A-Za-z]{3},\s+\d{1,2}\s+[A-Za-z]{3}\s+\d{4})", html)
+        if not m:
+            return None
+        token = " ".join(m.group(1).split())
+        try:
+            dt = datetime.strptime(token, "%a, %d %b %Y")
+        except ValueError:
+            return None
+        return dt.date().isoformat()
+
+    token = " ".join(m.group(1).split())
+    try:
+        dt = datetime.strptime(token, "%A, %d %B %Y")
+    except ValueError:
+        return None
+    return dt.date().isoformat()

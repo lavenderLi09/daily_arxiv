@@ -34,6 +34,7 @@ cp .env.example .env
 - `InterestScore` (Number)
 - `Reason1Line` (Rich text)
 - `Relevance` (Select: `契合`, `不契合`)
+- `OpenNow` (Select: `现在点开`, `稍后`, `跳过`)
 - `Quality` (Select: `高质量`, `低质量`)
 - `FollowAction` (Select: `持续关注`, `不持续关注`, `仅提醒类似`)
 - `FeedbackNote` (Rich text，可选)
@@ -63,6 +64,17 @@ source .venv/bin/activate
 1. 从 Notion 拉取已打标签记录到 `data/processed/feedback.jsonl`
 2. 自动更新 `config/user_profile.yaml`（并生成备份 `config/user_profile.yaml.bak`）
 
+### Recompute interest scores immediately after Notion labeling
+
+当你在 Notion 手动填写标签后，可立即重算并回写 `InterestScore`：
+- 阅读前：`Relevance` + `OpenNow`
+- 阅读后（可选）：`Quality` + `FollowAction`
+
+```bash
+source .venv/bin/activate
+./scripts/refresh_scores.sh
+```
+
 ## 4. Suggested schedule (macOS cron)
 
 编辑 crontab：
@@ -85,8 +97,11 @@ TZ=Asia/Shanghai
 ## 5. Feedback standard
 
 你每天在 Notion 为文章打 3 个标签：
-- `Relevance`: 契合 / 不契合
-- `Quality`: 高质量 / 低质量
-- `FollowAction`: 持续关注 / 不持续关注 / 仅提醒类似
+- 阅读前（推荐每天都打）：
+  - `Relevance`: 契合 / 不契合
+  - `OpenNow`: 现在点开 / 稍后 / 跳过
+- 阅读后（读完再打）：
+  - `Quality`: 高质量 / 低质量
+  - `FollowAction`: 持续关注 / 不持续关注 / 仅提醒类似
 
 系统每周会根据这些标签自动调整偏好。
