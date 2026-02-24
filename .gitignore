@@ -1,0 +1,9 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+logs/*.log
+data/raw/*.jsonl
+data/processed/*.jsonl
+data/state/*.json
+config/user_profile.yaml.bak

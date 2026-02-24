@@ -1,0 +1,43 @@
+timezone: Asia/Shanghai
+
+arxiv:
+  category: astro-ph.SR
+  max_results: 200
+  today_only: true
+
+notion:
+  enabled: true
+  # 从 .env 读取：NOTION_TOKEN, NOTION_DATABASE_ID
+
+scoring:
+  weights:
+    topic_match: 0.35
+    method_match: 0.25
+    author_affiliation_history: 0.20
+    feedback_similarity: 0.20
+
+  topic_keywords:
+    - solar
+    - stellar
+    - starspot
+    - flare
+    - dynamo
+    - corona
+    - magnetic activity
+
+  method_keywords:
+    - spectroscopy
+    - photometry
+    - mhd
+    - inversion
+    - machine learning
+    - time series
+
+  tracked_authors: []
+  tracked_affiliations: []
+
+feedback:
+  labels:
+    relevance: [契合, 不契合]
+    quality: [高质量, 低质量]
+    follow_action: [持续关注, 不持续关注, 仅提醒类似]
